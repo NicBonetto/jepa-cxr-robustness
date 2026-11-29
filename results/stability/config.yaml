@@ -1,0 +1,8 @@
+datasets:
+- chexpert
+encoders:
+- radjepa
+- rad_dino
+k: 10
+manifest: embeddings/manifest.csv
+out_dir: results/stability

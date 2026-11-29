@@ -1,0 +1,21 @@
+data_config: configs/data.yaml
+dataset: chexpert
+encoders:
+- radjepa
+- rad_dino
+labels: data/chexpert/labels_shared.csv
+manifest: embeddings/manifest.csv
+methods:
+- softmax
+- laplace
+- laplace_tuned
+- knn
+min_positives: 20
+out_dir: results/aim2
+referral_rates:
+- 0.1
+- 0.2
+splits:
+  test: test
+  train: train
+  val: val
