@@ -60,3 +60,12 @@ def test_run_comparison_and_plot(splits):
 
     plot_referral_grid(outputs, tests)
 
+
+
+@pytest.mark.parametrize("name", [n for n, m in METHODS.items() if m.per_label])
+def test_reduce_option(name, splits):
+    train, val, tests = splits
+    X = tests["clean"][0]
+    hi = METHODS[name](reduce="max").fit(*train, *val).predict(X)[1]
+    lo = METHODS[name](reduce="mean").fit(*train, *val).predict(X)[1]
+    assert (hi >= lo - 1e-12).all() and not np.allclose(hi, lo)

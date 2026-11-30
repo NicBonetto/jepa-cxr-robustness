@@ -29,6 +29,7 @@ def main() -> None:
     p.add_argument("--labels", type=Path, default=None, help="Default: from --config")
     p.add_argument("--out-dir", type=Path, default=None, help="Default: from --config")
     p.add_argument("--encoder", action="append", help="Only this encoder, repeatable")
+    p.add_argument("--reduce", choices=["max", "mean"], default=None, help="Default: from --config")
     args = p.parse_args()
 
     cfg = yaml.safe_load(args.config.read_text())
@@ -36,6 +37,7 @@ def main() -> None:
     cfg["labels"] = str(args.labels or cfg["labels"])
     cfg["out_dir"] = str(args.out_dir or cfg["out_dir"])
     cfg["encoders"] = args.encoder or cfg["encoders"]
+    cfg["reduce"] = args.reduce or cfg["reduce"]
     unknown = set(cfg["methods"]) - set(METHODS)
     if unknown:
         p.error(f"Unknown methods {sorted(unknown)}; choose from {list(METHODS)}")
@@ -66,12 +68,16 @@ def main() -> None:
             X, L = load_split(cond.path, labels)
             return X, as_array(L, keep)
 
-        methods = [METHODS[name]() for name in cfg["methods"]]
+        methods = [
+            METHODS[n](reduce=cfg["reduce"]) if METHODS[n].per_label else METHODS[n]()
+            for n in cfg["methods"]
+        ]
         t = run_sweep(
             methods, (X_tr, as_array(L_tr)), (X_va, as_array(L_va)), conditions, load_test,
             tuple(cfg["referral_rates"]),
         )  # fmt: skip
         t.insert(0, "encoder", enc)
+        t["reduce"] = cfg["reduce"]
         t["labels"] = ",".join(keep)
         tables.append(t)
         plot_sweep(t, title=f"{enc} · {cfg['dataset']}").savefig(
@@ -82,7 +88,7 @@ def main() -> None:
     table.to_csv(out_dir / "results.csv", index=False)
     (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg | {"min_positives": min_pos}))
     show = ["encoder", "method", "corruption", "severity", "macro_auroc", "ece", "aurc",
-            "loss_spearman", "referred@0.2"]  # fmt: skip
+            "loss_spearman", "shift_auroc", "referred@0.2"]  # fmt: skip
     print(table[show].round(3).to_string(index=False))
     print(f"\nSaved results.csv, sweep_*.png and config.yaml to {out_dir}")
 

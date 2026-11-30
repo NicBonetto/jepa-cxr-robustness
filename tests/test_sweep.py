@@ -18,7 +18,7 @@ from jepa_cxr.sweep import (
     referral_threshold,
     run_sweep,
 )
-from jepa_cxr.uncertainty import KNNMethod, SoftmaxMethod
+from jepa_cxr.uncertainty import KNNMethod, LaplaceVarMethod, SoftmaxMethod
 
 # find_files / load_split
 
@@ -163,4 +163,19 @@ def test_plot_sweep(splits):
     t = run_sweep([SoftmaxMethod()], train, val, _conditions(tests), lambda c: tests[c.path])
     t2 = t.assign(corruption=t["corruption"].replace("shift", "other"))
     fig = plot_sweep(pd.concat([t, t2[t2["corruption"] == "other"]]), title="x")
-    assert len(fig.axes) == 4 * 2  # 4 metrics x 2 corruptions
+    assert len(fig.axes) == 6 * 2
+
+
+def test_run_sweep_shift_auroc(splits):
+    (X, Y), val, tests = splits
+    conds = [Condition("clean", 0, None), Condition("far", 1, None)]
+    data = {"clean": tests["clean"], "far": (tests["clean"][0] * 10, tests["clean"][1])}
+    t = run_sweep([LaplaceVarMethod()], (X, Y), val, conds, lambda c: data[c.corruption])
+    assert t.loc[t["corruption"] == "clean", "shift_auroc"].item() == pytest.approx(0.5)
+    assert t.loc[t["corruption"] == "far", "shift_auroc"].item() > 0.9
+
+
+def test_run_sweep_needs_clean_first(splits):
+    (X, Y), val, tests = splits
+    with pytest.raises(ValueError, match="clean"):
+        run_sweep([SoftmaxMethod()], (X, Y), val, [Condition("x", 1, None)], lambda c: X)

@@ -18,6 +18,7 @@ from jepa_cxr.metrics import (
     plot_referral,
     plot_reliability,
     risk_coverage,
+    shift_auroc,
 )
 
 
@@ -135,3 +136,10 @@ def test_image_with_no_observed_labels_is_dropped():
     assert loss_spearman(loss, unc) == pytest.approx(1.0)
     res = evaluate(y, p, unc)
     assert np.isfinite(res["aurc"]) and res["mean_brier"] == pytest.approx(0.325)
+
+
+def test_shift_auroc():
+    a = np.array([0.1, 0.2, 0.3])
+    assert shift_auroc(a, a) == pytest.approx(0.5)
+    assert shift_auroc(a, a + 1) == 1.0
+    assert shift_auroc(a, a - 1) == 0.0
