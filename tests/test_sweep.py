@@ -11,6 +11,7 @@ from jepa_cxr.embeddings import save_embeddings
 from jepa_cxr.extract import record
 from jepa_cxr.sweep import (
     Condition,
+    dataset_shift,
     find_files,
     fixed_threshold_referral,
     load_split,
@@ -25,9 +26,9 @@ from jepa_cxr.uncertainty import KNNMethod, LaplaceVarMethod, SoftmaxMethod
 
 def _write(root, split, corruption="clean", severity=0, encoder="radjepa", n=5, **over):
     name = "clean" if corruption == "clean" else f"{corruption}_s{severity}"
-    path = root / encoder / "chexpert" / split / f"{name}.parquet"
     meta = dict(encoder=encoder, revision="r1", dataset="chexpert", split=split,
                 corruption=corruption, severity=severity, seed=0) | over  # fmt: skip
+    path = root / encoder / meta["dataset"] / split / f"{name}.parquet"
     emb = np.zeros((n, 3), dtype=np.float32)
     save_embeddings(path, [f"{split}{i}" for i in range(n)], emb, **meta)
     record(root / "manifest.csv", path, emb, **meta)
@@ -62,6 +63,36 @@ def test_find_files_needs_clean_splits(tmp_path):
         find_files(tmp_path / "manifest.csv", "radjepa", "chexpert", "train", "val", "test")
     with pytest.raises(ValueError, match="No vit"):
         find_files(tmp_path / "manifest.csv", "vit", "chexpert", "train", "val", "test")
+
+
+def test_find_files_cross_dataset(grid):
+    _write(grid, "test", dataset="iu")
+    _write(grid, "test", "jpeg", 1, dataset="iu")
+    train, val, conds = find_files(
+        grid / "manifest.csv", "radjepa", "chexpert", "train", "val", "test", "iu"
+    )
+    assert train == grid / "radjepa/chexpert/train/clean.parquet"
+    assert val == grid / "radjepa/chexpert/val/clean.parquet"
+    assert [c.path for c in conds] == [
+        grid / "radjepa/iu/test/clean.parquet",
+        grid / "radjepa/iu/test/jpeg_s1.parquet",
+    ]
+
+
+def test_find_files_cross_dataset_allows_other_seed(grid):
+    _write(grid, "test", dataset="iu", seed=7)
+    _, _, conds = find_files(
+        grid / "manifest.csv", "radjepa", "chexpert", "train", "val", "test", "iu"
+    )
+    assert len(conds) == 1
+
+
+def test_find_files_cross_dataset_checks(grid):
+    with pytest.raises(ValueError, match="No radjepa/iu"):
+        find_files(grid / "manifest.csv", "radjepa", "chexpert", "train", "val", "test", "iu")
+    _write(grid, "test", dataset="iu", revision="r2")
+    with pytest.raises(ValueError, match="mix revision"):
+        find_files(grid / "manifest.csv", "radjepa", "chexpert", "train", "val", "test", "iu")
 
 
 @pytest.mark.parametrize("col,value", [("seed", 1), ("revision", "r2")])
@@ -179,3 +210,15 @@ def test_run_sweep_needs_clean_first(splits):
     (X, Y), val, tests = splits
     with pytest.raises(ValueError, match="clean"):
         run_sweep([SoftmaxMethod()], (X, Y), val, [Condition("x", 1, None)], lambda c: X)
+
+
+def test_dataset_shift(splits):
+    (X, Y), val, tests = splits
+    methods = [LaplaceVarMethod().fit(X, Y, *val), SoftmaxMethod().fit(X, Y, *val)]
+    src = tests["clean"]
+    t = dataset_shift(methods, src, (src[0] * 10, src[1]))
+    assert list(t["method"]) == ["laplace_var", "softmax"]
+    assert (t["source_macro_auroc"] > 0.7).all()
+    assert t.loc[0, "dataset_shift_auroc"] > 0.9
+    same = dataset_shift(methods, src, src)
+    assert np.allclose(same["dataset_shift_auroc"], 0.5)

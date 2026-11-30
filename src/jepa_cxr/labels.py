@@ -1,5 +1,7 @@
 """Shared CheXpert/VinDr label set (choices in docs/data.md)."""
 
+from pathlib import Path
+
 import pandas as pd
 
 SHARED_LABELS = (
@@ -40,6 +42,14 @@ def to_shared(labels: pd.DataFrame, mapping: dict[str, tuple[str, ...]]) -> pd.D
         {name: labels[list(mapping[name])].max(axis=1) for name in SHARED_LABELS},
         index=labels.index,
     )
+
+
+def read_labels(paths: list[str | Path]) -> pd.DataFrame:
+    """Concatenate label CSVs indexed by image_id. Raises on differing columns or repeated ids."""
+    frames = [pd.read_csv(p).set_index("image_id") for p in paths]
+    if any(list(f.columns) != list(frames[0].columns) for f in frames):
+        raise ValueError("Label files must share columns (use labels_shared.csv)")
+    return pd.concat(frames, verify_integrity=True)
 
 
 def frequent_labels(frames: list[pd.DataFrame], min_positives: int) -> list[str]:

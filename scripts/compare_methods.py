@@ -7,20 +7,13 @@ import yaml
 
 from jepa_cxr.compare import make_fake_splits, plot_referral_grid, run_comparison
 from jepa_cxr.embeddings import load_embeddings
-from jepa_cxr.labels import frequent_labels
+from jepa_cxr.labels import frequent_labels, read_labels
 from jepa_cxr.uncertainty import METHODS
 
 
 def load_split(emb_path: str, labels: pd.DataFrame) -> tuple[np.ndarray, pd.DataFrame]:
     ids, X = load_embeddings(emb_path)
     return X, labels.loc[ids]
-
-
-def read_labels(paths: list[str]) -> pd.DataFrame:
-    frames = [pd.read_csv(path).set_index("image_id") for path in paths]
-    if any(list(f.columns) != list(frames[0].columns) for f in frames):
-        raise ValueError("Label files must share columns (use labels_shared.csv) across datasets")
-    return pd.concat(frames, verify_integrity=True)
 
 
 def main() -> None:

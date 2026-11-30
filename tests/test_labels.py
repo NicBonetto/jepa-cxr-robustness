@@ -8,6 +8,7 @@ from jepa_cxr.labels import (
     SHARED_LABELS,
     VINDR_MAP,
     frequent_labels,
+    read_labels,
     to_shared,
 )
 
@@ -59,3 +60,17 @@ def test_frequent_labels_needs_every_frame():
     b = pd.DataFrame({"x": [1, 1, 1], "y": [1, 0, np.nan], "z": [1, 1, 1]})
     assert frequent_labels([a, b], 2) == ["x"]
     assert frequent_labels([a], 2) == ["x", "y"]
+
+
+def test_read_labels(tmp_path):
+    a = pd.DataFrame({"image_id": ["a1", "a2"], "X": [1, 0]})
+    b = pd.DataFrame({"image_id": ["b1"], "X": [0]})
+    a.to_csv(tmp_path / "a.csv", index=False)
+    b.to_csv(tmp_path / "b.csv", index=False)
+    out = read_labels([tmp_path / "a.csv", tmp_path / "b.csv"])
+    assert list(out.index) == ["a1", "a2", "b1"]
+    b.assign(Y=1).to_csv(tmp_path / "c.csv", index=False)
+    with pytest.raises(ValueError, match="share columns"):
+        read_labels([tmp_path / "a.csv", tmp_path / "c.csv"])
+    with pytest.raises(ValueError):
+        read_labels([tmp_path / "a.csv", tmp_path / "a.csv"])
