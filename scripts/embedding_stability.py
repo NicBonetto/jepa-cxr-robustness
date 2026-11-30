@@ -30,7 +30,9 @@ def main() -> None:
     out_dir = args.out_dir or Path(cfg["out_dir"])
     k = args.k or cfg["k"]
 
-    table = stability_table(manifest, k, cfg.get("encoders"), cfg.get("datasets"))
+    table = stability_table(
+        manifest, k, cfg.get("encoders"), cfg.get("datasets"), cfg.get("center_split")
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
     table.to_csv(out_dir / "stability.csv", index=False)
     plot_severity(table).savefig(out_dir / "severity.png", dpi=150)

@@ -158,8 +158,8 @@ META = dict(revision="r1", dataset="chexpert", split="test", seed=0)
 
 def _write(tmp_path, enc, corruption, severity, ids, emb, **over):
     name = "clean" if corruption == "clean" else f"{corruption}_s{severity}"
-    path = tmp_path / enc / "chexpert" / "test" / f"{name}.parquet"
     meta = META | dict(encoder=enc, corruption=corruption, severity=severity) | over
+    path = tmp_path / enc / "chexpert" / meta["split"] / f"{name}.parquet"
     save_embeddings(path, ids, emb, **meta)
     record(tmp_path / "manifest.csv", path, emb, **meta)
 
@@ -219,3 +219,40 @@ def test_table_rejects_missing_images(tmp_path, emb):
 def test_plot_severity(grid):
     fig = plot_severity(stability_table(grid / "manifest.csv", k=5))
     assert len(fig.axes) == 2 * 3
+
+
+# centering
+
+
+def _cone_grid(tmp_path, rng, offset):
+    """Train and test embeddings sharing a large common offset; one noise condition."""
+    base = rng.normal(size=(60, 8))
+    train = rng.normal(size=(200, 8)) + offset
+    test = base + offset
+    noisy = test + 0.3 * rng.normal(size=test.shape)
+    ids = [f"img{i}" for i in range(60)]
+    _write(tmp_path, "radjepa", "clean", 0, [f"tr{i}" for i in range(200)], train, split="train")
+    _write(tmp_path, "radjepa", "clean", 0, ids, test)
+    _write(tmp_path, "radjepa", "gaussian_noise", 1, ids, noisy)
+    return tmp_path / "manifest.csv"
+
+
+def test_centering_removes_common_offset(tmp_path, rng):
+    offset = np.full(8, 50.0)
+    manifest = _cone_grid(tmp_path, rng, offset)
+    raw = stability_table(manifest, k=5).iloc[0]
+    centered = stability_table(manifest, k=5, center_split="train").iloc[0]
+    # Same noise without the offset, centred on the test data itself, as the reference.
+    ref_dir = tmp_path / "ref"
+    ref = stability_table(_cone_grid(ref_dir, np.random.default_rng(0), np.zeros(8)), k=5)
+    assert raw["cosine_mean"] < 0.01  # the offset hides the noise from cosine
+    assert centered["cosine_mean"] > 10 * raw["cosine_mean"]
+    assert centered["center_split"] == "train" and raw["center_split"] == "none"
+    assert abs(centered["knn_overlap"] - ref.iloc[0]["knn_overlap"]) < 0.25
+
+
+def test_centering_requires_train_file_and_distinct_split(grid):
+    with pytest.raises(ValueError, match="one clean file for .*/chexpert/train"):
+        stability_table(grid / "manifest.csv", k=5, center_split="train")
+    with pytest.raises(ValueError, match="evaluated split"):
+        stability_table(grid / "manifest.csv", k=5, center_split="test")

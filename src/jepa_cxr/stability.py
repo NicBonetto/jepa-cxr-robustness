@@ -87,21 +87,41 @@ def stability(clean: np.ndarray, corrupted: np.ndarray, k: int = 10, clean_nn=No
     }
 
 
+def _clean_row(m: pd.DataFrame, enc: str, ds: str, split: str) -> pd.Series:
+    """The single clean manifest row for (encoder, dataset, split). Raises if not exactly one."""
+    rows = m[
+        (m["encoder"] == enc) & (m["dataset"] == ds) & (m["split"] == split)
+        & (m["corruption"] == "clean")
+    ]  # fmt: skip
+    if len(rows) != 1:
+        raise ValueError(f"Expected one clean file for {enc}/{ds}/{split}, got {len(rows)}")
+    return rows.iloc[0]
+
+
 def stability_table(
     manifest: str | Path,
     k: int = 10,
     encoders: list[str] | None = None,
     datasets: list[str] | None = None,
+    center_split: str | None = None,
 ) -> pd.DataFrame:
     """Stability of every corrupted condition in the manifest against its clean split.
 
     Rows are matched to the clean embeddings of the same encoder, dataset and split by image id.
     Conditions with no clean counterpart raise, rather than being skipped silently.
+
+    `center_split` (e.g. "train") subtracts the mean clean embedding of that split, from the same
+    encoder and dataset, from both clean and corrupted embeddings before any cosine is taken.
+    Without it, an encoder whose embeddings share a large common component (all images in a
+    narrow cone) has tiny clean neighbour distances, which inflates rel_shift and makes cosine
+    metrics incomparable across encoders. The mean comes from a fitting split, never the
+    evaluated one.
     """
     root = Path(manifest).parent
     m = read_manifest(manifest)
     if m.empty:
         raise ValueError(f"No embeddings recorded in {manifest}")
+    full = m
     if encoders:
         m = m[m["encoder"].isin(encoders)]
     if datasets:
@@ -112,22 +132,26 @@ def stability_table(
         corrupt_rows = g[g["corruption"] != "clean"]
         if corrupt_rows.empty:
             continue
-        clean_rows = g[g["corruption"] == "clean"]
-        if len(clean_rows) != 1:
-            raise ValueError(
-                f"Expected one clean file for {enc}/{ds}/{split}, got {len(clean_rows)}"
-            )
-        clean_row = clean_rows.iloc[0]
+        if center_split is not None and center_split == split:
+            raise ValueError(f"center_split {split!r} is the evaluated split for {enc}/{ds}")
+        clean_row = _clean_row(g, enc, ds, split)
         ids_c, emb_c = load_embeddings(root / clean_row["path"])
+        center = np.zeros(emb_c.shape[1], dtype=emb_c.dtype)
+        if center_split is not None:
+            c_row = _clean_row(full, enc, ds, center_split)
+            if c_row["revision"] != clean_row["revision"]:
+                raise ValueError(f"{c_row['path']}: revision differs from {clean_row['path']}")
+            center = load_embeddings(root / c_row["path"])[1].mean(axis=0)
+        emb_c = emb_c - center
         clean_nn = neighbours(emb_c, k)
         for _, r in corrupt_rows.sort_values(["corruption", "severity"]).iterrows():
             if r["seed"] != clean_row["seed"] or r["revision"] != clean_row["revision"]:
                 raise ValueError(f"{r['path']}: seed or revision differs from its clean file")
             ids_x, emb_x = load_embeddings(root / r["path"])
-            emb_c_al, emb_x_al = align(ids_c, emb_c, ids_x, emb_x)
+            emb_c_al, emb_x_al = align(ids_c, emb_c, ids_x, emb_x - center)
             rows.append(
                 {"encoder": enc, "dataset": ds, "split": split, "corruption": r["corruption"],
-                 "severity": int(r["severity"]), "k": k}
+                 "severity": int(r["severity"]), "k": k, "center_split": center_split or "none"}
                 | stability(emb_c_al, emb_x_al, k, clean_nn)
             )  # fmt: skip
     if not rows:
