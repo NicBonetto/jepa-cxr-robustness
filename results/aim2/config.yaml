@@ -9,9 +9,11 @@ methods:
 - softmax
 - laplace
 - laplace_tuned
+- laplace_var
 - knn
 min_positives: 20
 out_dir: results/aim2
+reduce: mean
 referral_rates:
 - 0.1
 - 0.2
