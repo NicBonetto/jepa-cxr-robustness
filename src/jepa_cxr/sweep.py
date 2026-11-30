@@ -9,7 +9,7 @@ import pandas as pd
 from jepa_cxr.compare import SUMMARY_KEYS
 from jepa_cxr.embeddings import load_embeddings
 from jepa_cxr.extract import read_manifest
-from jepa_cxr.metrics import _observed, evaluate, image_brier, shift_auroc
+from jepa_cxr.metrics import _observed, evaluate, image_brier, performance, shift_auroc
 from jepa_cxr.uncertainty import UncertaintyMethod
 
 
@@ -25,32 +25,45 @@ class Condition:
 
 
 def find_files(
-    manifest: str | Path, encoder: str, dataset: str, train: str, val: str, test: str
+    manifest: str | Path,
+    encoder: str,
+    dataset: str,
+    train: str,
+    val: str,
+    test: str,
+    test_dataset: str | None = None,
 ) -> tuple[Path, Path, list[Condition]]:
     """Clean train and val paths, and every test condition (clean first) for one encoder.
 
-    Raises if a clean split is missing or recorded more than once, or if the files were made
-    with different seeds or encoder revisions.
+    Train and val come from `dataset`, test conditions from `test_dataset` (default `dataset`).
+    Raises if a clean split is missing or recorded more than once, if the files were made
+    with different encoder revisions, or if one dataset's files mix seeds.
     """
+    test_dataset = test_dataset or dataset
     root = Path(manifest).parent
     m = read_manifest(manifest)
-    m = m[(m["encoder"] == encoder) & (m["dataset"] == dataset)]
-    if m.empty:
-        raise ValueError(f"No {encoder}/{dataset} embeddings in {manifest}")
+    m = m[m["encoder"] == encoder]
+    src, tgt = m[m["dataset"] == dataset], m[m["dataset"] == test_dataset]
+    for ds, rows in ((dataset, src), (test_dataset, tgt)):
+        if rows.empty:
+            raise ValueError(f"No {encoder}/{ds} embeddings in {manifest}")
 
-    def clean(split: str) -> Path:
-        rows = m[(m["split"] == split) & (m["corruption"] == "clean")]
+    def clean(rows: pd.DataFrame, ds: str, split: str) -> Path:
+        rows = rows[(rows["split"] == split) & (rows["corruption"] == "clean")]
         if len(rows) != 1:
-            raise ValueError(f"Expected one clean {encoder}/{dataset}/{split}, got {len(rows)}")
+            raise ValueError(f"Expected one clean {encoder}/{ds}/{split}, got {len(rows)}")
         return root / rows.iloc[0]["path"]
 
-    train_path, val_path, test_clean = clean(train), clean(val), clean(test)
-    used = m[m["split"].isin([train, val, test])]
-    for col in ("seed", "revision"):
-        if used[col].astype(str).nunique() > 1:
-            raise ValueError(f"{encoder}/{dataset} files mix {col}s: {sorted(set(used[col]))}")
+    train_path, val_path = clean(src, dataset, train), clean(src, dataset, val)
+    test_clean = clean(tgt, test_dataset, test)
+    used = pd.concat([src[src["split"].isin([train, val])], tgt[tgt["split"] == test]])
+    if used["revision"].astype(str).nunique() > 1:
+        raise ValueError(f"{encoder} files mix revisions: {sorted(set(used['revision']))}")
+    for ds, g in used.groupby("dataset"):
+        if g["seed"].astype(str).nunique() > 1:
+            raise ValueError(f"{encoder}/{ds} files mix seeds: {sorted(set(g['seed']))}")
 
-    corrupted = m[(m["split"] == test) & (m["corruption"] != "clean")]
+    corrupted = tgt[(tgt["split"] == test) & (tgt["corruption"] != "clean")]
     conditions = [Condition("clean", 0, test_clean)] + [
         Condition(r["corruption"], int(r["severity"]), root / r["path"])
         for _, r in corrupted.sort_values(["corruption", "severity"]).iterrows()
@@ -125,6 +138,26 @@ def run_sweep(
                     loss, unc, t
                 )
             rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def dataset_shift(
+    methods: list[UncertaintyMethod],
+    source: tuple[np.ndarray, np.ndarray],
+    target: tuple[np.ndarray, np.ndarray],
+) -> pd.DataFrame:
+    """Per fitted method: macro AUROC on clean source and target test sets, and how well its
+    uncertainty separates target images from source ones (`dataset_shift_auroc`)."""
+    rows = []
+    for method in methods:
+        p_src, u_src = method.predict(source[0])
+        p_tgt, u_tgt = method.predict(target[0])
+        rows.append({
+            "method": method.name,
+            "source_macro_auroc": performance(source[1], p_src)["macro_auroc"],
+            "target_macro_auroc": performance(target[1], p_tgt)["macro_auroc"],
+            "dataset_shift_auroc": shift_auroc(u_src, u_tgt),
+        })  # fmt: skip
     return pd.DataFrame(rows)
 
 
