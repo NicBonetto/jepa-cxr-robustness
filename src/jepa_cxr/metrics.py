@@ -106,6 +106,17 @@ def aurc(loss, uncertainty) -> float:
     return float(risk.mean())
 
 
+def shift_auroc(clean_uncertainty, shifted_uncertainty) -> float:
+    """AUROC of uncertainty for telling shifted images from clean ones.
+
+    0.5 = no separation; below 0.5 = more confident on shifted images.
+    """
+    a = np.asarray(clean_uncertainty, dtype=float)
+    b = np.asarray(shifted_uncertainty, dtype=float)
+    y = np.r_[np.zeros(len(a)), np.ones(len(b))]
+    return float(roc_auc_score(y, np.r_[a, b]))
+
+
 def loss_spearman(loss, uncertainty) -> float:
     """Spearman correlation between uncertainty and per-image loss.
 

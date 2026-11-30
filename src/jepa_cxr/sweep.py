@@ -9,7 +9,7 @@ import pandas as pd
 from jepa_cxr.compare import SUMMARY_KEYS
 from jepa_cxr.embeddings import load_embeddings
 from jepa_cxr.extract import read_manifest
-from jepa_cxr.metrics import _observed, evaluate, image_brier
+from jepa_cxr.metrics import _observed, evaluate, image_brier, shift_auroc
 from jepa_cxr.uncertainty import UncertaintyMethod
 
 
@@ -106,15 +106,19 @@ def run_sweep(
         _, unc_val = method.predict(val[0])
         thresholds[method.name] = {r: referral_threshold(unc_val, r) for r in referral_rates}
 
-    rows = []
+    if conditions[0].corruption != "clean":
+        raise ValueError("The first condition must be the clean test set")
+    rows, clean_unc = [], {}
     for cond in conditions:
         X, Y = load_test(cond)
         for method in methods:
             probs, unc = method.predict(X)
+            clean_unc.setdefault(method.name, unc)
             res = evaluate(Y, probs, unc)
             row = {"method": method.name, "corruption": cond.corruption,
                    "severity": cond.severity, "n_images": len(X)}  # fmt: skip
             row |= {k: res[k] for k in SUMMARY_KEYS}
+            row["shift_auroc"] = shift_auroc(clean_unc[method.name], unc)
             loss = image_brier(Y, probs)
             for r, t in thresholds[method.name].items():
                 row[f"referred@{r:g}"], row[f"kept_brier@{r:g}"] = fixed_threshold_referral(
@@ -124,7 +128,7 @@ def run_sweep(
     return pd.DataFrame(rows)
 
 
-PLOT_METRICS = ("macro_auroc", "ece", "aurc", "loss_spearman")
+PLOT_METRICS = ("macro_auroc", "ece", "aurc", "loss_spearman", "shift_auroc", "referred@0.2")
 
 
 def plot_sweep(table: pd.DataFrame, metrics=PLOT_METRICS, title: str = ""):
@@ -134,6 +138,7 @@ def plot_sweep(table: pd.DataFrame, metrics=PLOT_METRICS, title: str = ""):
     """
     import matplotlib.pyplot as plt
 
+    metrics = [m for m in metrics if m in table.columns]
     clean = table[table["corruption"] == "clean"]
     corruptions = sorted(set(table["corruption"]) - {"clean"})
     fig, axes = plt.subplots(

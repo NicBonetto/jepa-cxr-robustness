@@ -10,6 +10,7 @@ from jepa_cxr.metrics import aurc, entropy, image_brier, image_uncertainty
 
 class UncertaintyMethod(ABC):
     name: str = "base"
+    per_label: bool = False
 
     @abstractmethod
     def fit(self, X_train, Y_train, X_val, Y_val) -> "UncertaintyMethod":
@@ -24,6 +25,7 @@ class SoftmaxMethod(UncertaintyMethod):
     """Logistic regression + temperature scaling; uncertainty = predictive entropy."""
 
     name = "softmax"
+    per_label = True
 
     def __init__(self, l2_grid=(1e-4, 1e-3, 1e-2, 1e-1, 1.0), reduce: str = "max"):
         self.l2_grid = l2_grid
@@ -43,6 +45,7 @@ class LaplaceMethod(UncertaintyMethod):
     """Last-layer Laplace on the logistic regression head; uncertainty = predictive entropy."""
 
     name = "laplace"
+    per_label = True
 
     def __init__(
         self,
@@ -79,6 +82,16 @@ class LaplaceTunedMethod(LaplaceMethod):
     def __init__(self, **kwargs):
         kwargs.setdefault("prior_scales", (0.01, 0.1, 1.0, 10.0, 100.0))
         super().__init__(**kwargs)
+
+class LaplaceVarMethod(LaplaceMethod):
+    """Last-layer Laplace; uncertainty = logit variance."""
+
+    name = "laplace_var"
+
+    def predict(self, X) -> tuple[np.ndarray, np.ndarray]:
+        probs = self.posterior.predict_proba(X)
+        return probs, image_uncertainty(self.posterior.logit_variance(X), self.reduce)
+
 
 class KNNMethod(UncertaintyMethod):
     """kNN distance in embedding space as the uncertainty."""
@@ -135,5 +148,6 @@ METHODS: dict[str, type[UncertaintyMethod]] = {
     SoftmaxMethod.name: SoftmaxMethod,
     LaplaceMethod.name: LaplaceMethod,
     LaplaceTunedMethod.name: LaplaceTunedMethod,
+    LaplaceVarMethod.name: LaplaceVarMethod,
     KNNMethod.name: KNNMethod
 }
