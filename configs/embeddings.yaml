@@ -16,6 +16,10 @@ datasets:
     images: data/vindr/images
     clean: [test]
     corrupt: [test]     # shift plus corruption (Aim 3)
+  iu:
+    images: data/iu/images
+    clean: [test]
+    corrupt: [test]     # shift plus corruption (Aim 3)
 
 corruptions: [gaussian_noise, gaussian_blur, contrast, poisson, jpeg]
 severities: [1, 2, 3, 4, 5]
