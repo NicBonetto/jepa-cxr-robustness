@@ -1,0 +1,22 @@
+center:
+  dataset: chexpert
+  split: train
+datasets:
+- chexpert
+- iu
+encoders:
+- radjepa
+- rad_dino
+k: 10
+labels:
+- data/chexpert/labels_shared.csv
+- data/iu/labels_shared.csv
+manifest: embeddings/manifest.csv
+out_dir: results/clustering
+per_dataset: null
+seed: 0
+split: test
+umap:
+  metric: cosine
+  min_dist: 0.1
+  n_neighbors: 30
