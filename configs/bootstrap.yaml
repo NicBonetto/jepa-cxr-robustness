@@ -1,0 +1,15 @@
+# Bootstrap confidence intervals for the headline numbers, for scripts/bootstrap_ci.py.
+manifest: embeddings/manifest.csv
+labels: [data/chexpert/labels_shared.csv, data/iu/labels_shared.csv]
+data_config: configs/data.yaml
+out_dir: results/bootstrap
+encoders: [radjepa, rad_dino]
+dataset: chexpert
+test_dataset: iu
+splits: {train: train, val: val, test: test}
+methods: [softmax, laplace_var]
+performance_method: softmax     # head whose probabilities give macro AUROC and ECE
+reduce: mean
+n_boot: 1000
+seed: 0
+level: 0.95
