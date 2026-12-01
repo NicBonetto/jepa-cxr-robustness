@@ -1,0 +1,12 @@
+# Aim 1 dataset vs diagnosis clustering, for scripts/clustering.py.
+manifest: embeddings/manifest.csv
+labels: [data/chexpert/labels_shared.csv, data/iu/labels_shared.csv]
+out_dir: results/clustering
+encoders: [radjepa, rad_dino]
+datasets: [chexpert, iu]
+split: test
+per_dataset: null                       # rows sampled per dataset; null = smallest dataset
+center: {dataset: chexpert, split: train}
+k: 10
+seed: 0
+umap: {n_neighbors: 30, min_dist: 0.1, metric: cosine}
