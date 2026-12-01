@@ -1,0 +1,35 @@
+data_config: configs/data.yaml
+dataset: chexpert
+encoders:
+- radjepa
+- rad_dino
+labels:
+- data/chexpert/labels_shared.csv
+- data/iu/labels_shared.csv
+labels_kept:
+- Atelectasis
+- Cardiomegaly
+- Consolidation
+- Edema
+- Pleural Effusion
+- Pneumothorax
+- Pneumonia
+- Lung Lesion
+- Fracture
+- No Finding
+level: 0.95
+manifest: embeddings/manifest.csv
+methods:
+- softmax
+- laplace_var
+min_positives: 20
+n_boot: 1000
+out_dir: results/bootstrap
+performance_method: softmax
+reduce: mean
+seed: 0
+splits:
+  test: test
+  train: train
+  val: val
+test_dataset: iu
